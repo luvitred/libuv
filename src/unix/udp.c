@@ -1444,6 +1444,10 @@ static int uv__udp_sendmsg1(int fd,
 }
 
 
+#if defined(__linux__)
+static _Atomic int uv__udp_no_sendmmsg;
+#endif
+
 static int uv__udp_sendmsgv(int fd,
                             unsigned int count,
                             uv_buf_t* bufs[/*count*/],
@@ -1458,7 +1462,12 @@ static int uv__udp_sendmsgv(int fd,
 
 #if defined(__linux__) || defined(__FreeBSD__) || defined(__APPLE__) || \
   (defined(__sun__) && defined(MSG_WAITFORONE)) || defined(__QNX__)
+#if defined(__linux__)
+  if (count > 1 &&
+      !atomic_load_explicit(&uv__udp_no_sendmmsg, memory_order_relaxed)) {
+#else
   if (count > 1) {
+#endif
     for (i = 0; i < count; /*empty*/) {
       struct mmsghdr m[20];
       unsigned int n;
@@ -1475,6 +1484,15 @@ static int uv__udp_sendmsgv(int fd,
 #endif
       while (r == -1 && errno == EINTR);
 
+#if defined(__linux__)
+      /* Linux before 3.0 has no sendmmsg(): send them one at a time. */
+      if (r == -1 && errno == ENOSYS && nsent == 0) {
+        atomic_store_explicit(&uv__udp_no_sendmmsg, 1, memory_order_relaxed);
+        r = 0;
+        goto one_at_a_time;
+      }
+#endif
+
       if (r < 1)
         goto exit;
 
@@ -1484,6 +1502,9 @@ static int uv__udp_sendmsgv(int fd,
 
     goto exit;
   }
+#if defined(__linux__)
+one_at_a_time:
+#endif
 #endif  /* defined(__linux__) || defined(__FreeBSD__) || defined(__APPLE__) ||
 	 * (defined(__sun__) && defined(MSG_WAITFORONE)) || defined(__QNX__)
 	 */
