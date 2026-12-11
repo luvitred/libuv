@@ -720,6 +720,12 @@ enum uv_udp_flags {
    */
   UV_UDP_REUSEPORT = 64,
   /*
+   * Receive the local destination address of incoming datagrams
+   * (IP_PKTINFO / IPV6_RECVPKTINFO). It is passed as the daddr argument of
+   * uv_udp_recv_cb.
+   */
+  UV_UDP_PKTINFO = 128,
+  /*
    * Indicates that recvmmsg should be used, if available. The uv_alloc_cb
    * for this handle should create buffers that are multiples of 64 KiB.
    */
@@ -730,7 +736,8 @@ typedef void (*uv_udp_send_cb)(uv_udp_send_t* req, int status);
 typedef void (*uv_udp_recv_cb)(uv_udp_t* handle,
                                ssize_t nread,
                                const uv_buf_t* buf,
-                               const struct sockaddr* addr,
+                               const struct sockaddr* daddr,
+                               const struct sockaddr* saddr,
                                unsigned flags);
 
 /* uv_udp_t is a subclass of uv_handle_t. */

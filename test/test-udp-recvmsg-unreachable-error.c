@@ -46,7 +46,7 @@ static void alloc_cb(uv_handle_t* handle,
 static void read_cb(uv_udp_t* handle,
                     ssize_t nread,
                     const uv_buf_t* buf,
-                    const struct sockaddr* addr,
+                    const struct sockaddr* daddr,                    const struct sockaddr* addr,
                     unsigned flags) {
   ASSERT(flags == 0 || (flags & UV_UDP_LINUX_RECVERR));
   recv_cb_called++;

@@ -48,7 +48,7 @@ static void alloc_cb(uv_handle_t* handle,
 static void sv_recv_cb(uv_udp_t* handle,
                        ssize_t nread,
                        const uv_buf_t* rcvbuf,
-                       const struct sockaddr* addr,
+                       const struct sockaddr* daddr,                       const struct sockaddr* addr,
                        unsigned flags) {
   /* |nread| can be zero when the kernel drops an incoming datagram after
    * marking the file descriptor as readable but before libuv has a chance

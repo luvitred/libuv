@@ -34,6 +34,7 @@ static void alloc_cb(uv_handle_t* handle, size_t sz, uv_buf_t* buf) {
 }
 
 static void recv_cb(uv_udp_t* handle, ssize_t nread, const uv_buf_t* buf,
+                    const struct sockaddr* daddr,
                     const struct sockaddr* addr, unsigned flags) {
   recv_cb_called++;
   /* Stop receiving and unset recv_cb and alloc_cb */

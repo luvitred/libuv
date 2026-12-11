@@ -200,6 +200,7 @@ static int uv__udp_recvmsg_errqueue(uv_udp_t* handle,
       handle->recv_cb(handle,
                       UV__ERR(serr->ee_errno),
                       buf,
+                      NULL,
                       offender,
                       flags);
       return 1; /* handled */
@@ -314,6 +315,7 @@ static int uv__udp_recvmmsg(uv_udp_t* handle, uv_buf_t* buf, int flag) {
     handle->recv_cb(handle,
                     msgs[k].msg_len,
                     &chunk_buf,
+                    NULL,
                     msgs[k].msg_hdr.msg_namelen > 0 ?
                         msgs[k].msg_hdr.msg_name :
                         NULL,
@@ -322,7 +324,7 @@ static int uv__udp_recvmmsg(uv_udp_t* handle, uv_buf_t* buf, int flag) {
 
   /* one last callback so the original buffer is freed */
   if (handle->recv_cb != NULL)
-    handle->recv_cb(handle, 0, buf, NULL, UV_UDP_MMSG_FREE);
+    handle->recv_cb(handle, 0, buf, NULL, NULL, UV_UDP_MMSG_FREE);
 
   return nread;
 #else  /* __linux__ || ____FreeBSD__ || __APPLE__ */
@@ -330,16 +332,58 @@ static int uv__udp_recvmmsg(uv_udp_t* handle, uv_buf_t* buf, int flag) {
 #endif  /* __linux__ || ____FreeBSD__ || __APPLE__ */
 }
 
+static const struct sockaddr* uv__udp_pktinfo_addr(struct msghdr* h,
+                                                   struct sockaddr_storage* ss) {
+  struct cmsghdr* cmsg;
+  struct sockaddr_in* sin;
+  struct sockaddr_in6* sin6;
+
+  for (cmsg = CMSG_FIRSTHDR(h); cmsg != NULL; cmsg = CMSG_NXTHDR(h, cmsg)) {
+#if defined(IP_PKTINFO)
+    if (cmsg->cmsg_level == IPPROTO_IP && cmsg->cmsg_type == IP_PKTINFO) {
+      sin = (struct sockaddr_in*) ss;
+      memset(sin, 0, sizeof(*sin));
+      sin->sin_family = AF_INET;
+      memcpy(&sin->sin_addr,
+             &((struct in_pktinfo*) CMSG_DATA(cmsg))->ipi_addr,
+             sizeof(sin->sin_addr));
+      return (const struct sockaddr*) ss;
+    }
+#elif defined(IP_RECVDSTADDR)
+    if (cmsg->cmsg_level == IPPROTO_IP && cmsg->cmsg_type == IP_RECVDSTADDR) {
+      sin = (struct sockaddr_in*) ss;
+      memset(sin, 0, sizeof(*sin));
+      sin->sin_family = AF_INET;
+      memcpy(&sin->sin_addr, CMSG_DATA(cmsg), sizeof(sin->sin_addr));
+      return (const struct sockaddr*) ss;
+    }
+#endif
+#if defined(IPV6_PKTINFO)
+    if (cmsg->cmsg_level == IPPROTO_IPV6 && cmsg->cmsg_type == IPV6_PKTINFO) {
+      sin6 = (struct sockaddr_in6*) ss;
+      memset(sin6, 0, sizeof(*sin6));
+      sin6->sin6_family = AF_INET6;
+      memcpy(&sin6->sin6_addr,
+             &((struct in6_pktinfo*) CMSG_DATA(cmsg))->ipi6_addr,
+             sizeof(sin6->sin6_addr));
+      return (const struct sockaddr*) ss;
+    }
+#endif
+  }
+  return NULL;
+}
+
+
 static void uv__udp_recvmsg(uv_udp_t* handle, int flag) {
   struct sockaddr_storage peer;
+  struct sockaddr_storage local;
+  const struct sockaddr* daddr;
   struct msghdr h;
   ssize_t nread;
   uv_buf_t buf;
   int flags;
   int count;
-#if defined(__linux__)
   char control[256];
-#endif
 
   assert(handle->recv_cb != NULL);
   assert(handle->alloc_cb != NULL);
@@ -353,7 +397,7 @@ static void uv__udp_recvmsg(uv_udp_t* handle, int flag) {
     buf = uv_buf_init(NULL, 0);
     handle->alloc_cb((uv_handle_t*) handle, UV__UDP_DGRAM_MAXSIZE, &buf);
     if (buf.base == NULL || buf.len == 0) {
-      handle->recv_cb(handle, UV_ENOBUFS, &buf, NULL, 0);
+      handle->recv_cb(handle, UV_ENOBUFS, &buf, NULL, NULL, 0);
       return;
     }
     assert(buf.base != NULL);
@@ -361,7 +405,7 @@ static void uv__udp_recvmsg(uv_udp_t* handle, int flag) {
     if (uv_udp_using_recvmmsg(handle)) {
       nread = uv__udp_recvmmsg(handle, &buf, flag);
       if (nread <= 0) {
-        handle->recv_cb(handle, nread, &buf, NULL, 0);
+        handle->recv_cb(handle, nread, &buf, NULL, NULL, 0);
         return;
       }
       count -= nread;
@@ -374,12 +418,10 @@ static void uv__udp_recvmsg(uv_udp_t* handle, int flag) {
     h.msg_namelen = sizeof(peer);
     h.msg_iov = (void*) &buf;
     h.msg_iovlen = 1;
-#if defined(__linux__)
-    if (flag & MSG_ERRQUEUE) {
+    if ((flag & MSG_ERRQUEUE) || (handle->flags & UV_HANDLE_UDP_PKTINFO)) {
       h.msg_control = control;
       h.msg_controllen = sizeof(control);
     }
-#endif
 
     do
       nread = recvmsg(handle->io_watcher.fd, &h, flag);
@@ -398,12 +440,16 @@ static void uv__udp_recvmsg(uv_udp_t* handle, int flag) {
     }
 #endif
 
+    daddr = NULL;
+    if (nread != -1 && (handle->flags & UV_HANDLE_UDP_PKTINFO))
+      daddr = uv__udp_pktinfo_addr(&h, &local);
+
     if (nread != -1)
-      handle->recv_cb(handle, nread, &buf, (void*) &peer, flags);
+      handle->recv_cb(handle, nread, &buf, daddr, (void*) &peer, flags);
     else if (errno == EAGAIN || errno == EWOULDBLOCK)
-      handle->recv_cb(handle, 0, &buf, NULL, 0);
+      handle->recv_cb(handle, 0, &buf, NULL, NULL, 0);
     else
-      handle->recv_cb(handle, UV__ERR(errno), &buf, NULL, 0);
+      handle->recv_cb(handle, UV__ERR(errno), &buf, NULL, NULL, 0);
     count--;
   }
   /* recv_cb callback may decide to pause or close the handle */
@@ -502,7 +548,7 @@ int uv__udp_bind(uv_udp_t* handle,
 
   /* Check for bad flags. */
   if (flags & ~(UV_UDP_IPV6ONLY | UV_UDP_REUSEADDR |
-                UV_UDP_REUSEPORT | UV_UDP_LINUX_RECVERR))
+                UV_UDP_REUSEPORT | UV_UDP_LINUX_RECVERR | UV_UDP_PKTINFO))
     return UV_EINVAL;
 
   /* Cannot set IPv6-only mode on non-IPv6 socket. */
@@ -560,6 +606,27 @@ int uv__udp_bind(uv_udp_t* handle,
 
   if (addr->sa_family == AF_INET6)
     handle->flags |= UV_HANDLE_IPV6;
+
+  if (flags & UV_UDP_PKTINFO) {
+    yes = 1;
+    if (addr->sa_family == AF_INET || !(flags & UV_UDP_IPV6ONLY)) {
+#if defined(IP_PKTINFO)
+      if (setsockopt(fd, IPPROTO_IP, IP_PKTINFO, &yes, sizeof(yes)) &&
+          addr->sa_family == AF_INET)
+        return UV__ERR(errno);
+#elif defined(IP_RECVDSTADDR)
+      if (setsockopt(fd, IPPROTO_IP, IP_RECVDSTADDR, &yes, sizeof(yes)) &&
+          addr->sa_family == AF_INET)
+        return UV__ERR(errno);
+#endif
+    }
+#if defined(IPV6_RECVPKTINFO)
+    if (addr->sa_family == AF_INET6 &&
+        setsockopt(fd, IPPROTO_IPV6, IPV6_RECVPKTINFO, &yes, sizeof(yes)))
+      return UV__ERR(errno);
+#endif
+    handle->flags |= UV_HANDLE_UDP_PKTINFO;
+  }
 
   handle->flags |= UV_HANDLE_BOUND;
   return 0;

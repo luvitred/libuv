@@ -124,7 +124,7 @@ static void ticktack(uv_timer_t* timer) {
 static void on_recv(uv_udp_t* handle,
                     ssize_t nr,
                     const uv_buf_t* buf,
-                    const struct sockaddr* addr,
+                    const struct sockaddr* daddr,                    const struct sockaddr* addr,
                     unsigned flags) {
   ASSERT_OK(flags);
   ASSERT(handle == &thread_handle1 || handle == &thread_handle2);

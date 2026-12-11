@@ -81,6 +81,7 @@ static void close_cb(uv_handle_t* handle) {
 static void recv_cb(uv_udp_t* handle,
                     ssize_t nread,
                     const uv_buf_t* rcvbuf,
+                    const struct sockaddr* daddr,
                     const struct sockaddr* addr,
                     unsigned flags) {
   ASSERT_GE(nread, 0);
@@ -130,7 +131,7 @@ static void small_alloc_cb(uv_handle_t* handle,
 static void small_recv_cb(uv_udp_t* handle,
                           ssize_t nread,
                           const uv_buf_t* rcvbuf,
-                          const struct sockaddr* addr,
+                          const struct sockaddr* daddr,                          const struct sockaddr* addr,
                           unsigned flags) {
   CHECK_HANDLE(handle);
   ASSERT_EQ(UV_EINVAL, nread);
@@ -165,7 +166,7 @@ static void timeout_cb(uv_timer_t* handle) {
 static void terminal_recv_cb(uv_udp_t* handle,
                              ssize_t nread,
                              const uv_buf_t* rcvbuf,
-                             const struct sockaddr* addr,
+                             const struct sockaddr* daddr,                             const struct sockaddr* addr,
                              unsigned flags) {
   CHECK_HANDLE(handle);
 
@@ -207,7 +208,7 @@ static void terminal_recv_cb(uv_udp_t* handle,
 static void zero_namelen_recv_cb(uv_udp_t* handle,
                                  ssize_t nread,
                                  const uv_buf_t* rcvbuf,
-                                 const struct sockaddr* addr,
+                                 const struct sockaddr* daddr,                                 const struct sockaddr* addr,
                                  unsigned flags) {
   CHECK_HANDLE(handle);
 
