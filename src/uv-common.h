@@ -39,7 +39,7 @@
 #include "strscpy.h"
 
 #ifndef _MSC_VER
-# include <stdatomic.h>
+# include "uv-stdatomic.h"
 #endif
 
 #if EDOM > 0

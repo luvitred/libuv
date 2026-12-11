@@ -35,6 +35,10 @@
 
 #include <limits.h>
 
+#if defined(__UCLIBC__) && __UCLIBC_MAJOR__ == 0
+#include <sys/prctl.h>
+#endif
+
 #ifdef __MVS__
 #include <sys/ipc.h>
 #include <sys/sem.h>
@@ -743,9 +747,11 @@ int uv_cond_init(uv_cond_t* cond) {
   if (err)
     return UV__ERR(err);
 
+#if !defined(__UCLIBC__)
   err = pthread_condattr_setclock(&attr, CLOCK_MONOTONIC);
   if (err)
     goto error2;
+#endif
 
   err = pthread_cond_init(cond, &attr);
   if (err)
@@ -841,7 +847,7 @@ void uv_cond_wait(uv_cond_t* cond, uv_mutex_t* mutex) {
 int uv_cond_timedwait(uv_cond_t* cond, uv_mutex_t* mutex, uint64_t timeout) {
   int r;
   struct timespec ts;
-#if defined(__MVS__)
+#if defined(__MVS__) || defined(__UCLIBC__)
   struct timeval tv;
 #endif
 
@@ -850,7 +856,7 @@ int uv_cond_timedwait(uv_cond_t* cond, uv_mutex_t* mutex, uint64_t timeout) {
   ts.tv_nsec = timeout % NANOSEC;
   r = pthread_cond_timedwait_relative_np(cond, mutex, &ts);
 #else
-#if defined(__MVS__)
+#if defined(__MVS__) || defined(__UCLIBC__)
   if (gettimeofday(&tv, NULL))
     abort();
   timeout += tv.tv_sec * NANOSEC + tv.tv_usec * 1e3;
@@ -916,6 +922,16 @@ int uv__thread_setname(const char* name) {
   namebuf[sizeof(namebuf) - 1] = '\0';
   return UV__ERR(pthread_setname_np(pthread_self(), "%s", namebuf));
 }
+#elif defined(__UCLIBC__) && __UCLIBC_MAJOR__ == 0
+/* uClibc 0.9 has no pthread_setname_np(): name the calling thread. */
+int uv__thread_setname(const char* name) {
+  char namebuf[UV_PTHREAD_MAX_NAMELEN_NP];
+  strncpy(namebuf, name, sizeof(namebuf) - 1);
+  namebuf[sizeof(namebuf) - 1] = '\0';
+  if (prctl(PR_SET_NAME, (unsigned long) namebuf, 0, 0, 0))
+    return UV__ERR(errno);
+  return 0;
+}
 #elif defined(__OpenBSD__)
 int uv__thread_setname(const char* name) {
   char namebuf[UV_PTHREAD_MAX_NAMELEN_NP];
@@ -939,6 +955,21 @@ int uv__thread_setname(const char* name) {
     defined(__PASE__)
 int uv__thread_getname(uv_thread_t* tid, char* name, size_t size) {
   return UV_ENOSYS;
+}
+#elif defined(__UCLIBC__) && __UCLIBC_MAJOR__ == 0
+/* uClibc 0.9 has no pthread_getname_np(): only the calling thread's name
+ * can be read.
+ */
+int uv__thread_getname(uv_thread_t* tid, char* name, size_t size) {
+  char thread_name[UV_PTHREAD_MAX_NAMELEN_NP];
+  if (!pthread_equal(*tid, pthread_self()))
+    return UV_ENOSYS;
+  if (prctl(PR_GET_NAME, (unsigned long) thread_name, 0, 0, 0))
+    return UV__ERR(errno);
+  thread_name[sizeof(thread_name) - 1] = '\0';
+  strncpy(name, thread_name, size - 1);
+  name[size - 1] = '\0';
+  return 0;
 }
 #elif defined(__OpenBSD__)
 int uv__thread_getname(uv_thread_t* tid, char* name, size_t size) {

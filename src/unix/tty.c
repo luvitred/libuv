@@ -22,7 +22,7 @@
 #include "uv.h"
 #include "internal.h"
 
-#include <stdatomic.h>
+#include "uv-stdatomic.h"
 #include <stdlib.h>
 #include <assert.h>
 #include <unistd.h>

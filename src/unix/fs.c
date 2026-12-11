@@ -31,7 +31,7 @@
 
 #include <errno.h>
 #include <dlfcn.h>
-#include <stdatomic.h>
+#include "uv-stdatomic.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -730,7 +730,7 @@ static int uv__fs_statfs(uv_fs_t* req) {
   stat_fs->f_bavail = buf.f_bavail;
   stat_fs->f_files = buf.f_files;
   stat_fs->f_ffree = buf.f_ffree;
-#if defined(__linux__)
+#if defined(__linux__) && !(defined(__UCLIBC__) && __UCLIBC_MAJOR__ == 0)
   stat_fs->f_frsize = buf.f_frsize;
 #else
   stat_fs->f_frsize = buf.f_bsize;

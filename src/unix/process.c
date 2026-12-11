@@ -33,7 +33,12 @@
 #include <sys/wait.h>
 #include <unistd.h>
 #include <fcntl.h>
-#include <spawn.h>
+#if defined(__UCLIBC__) && __UCLIBC_MAJOR__ == 0
+/* uClibc 0.9 has no posix_spawn(): always use fork() and exec(). */
+# define UV__NO_POSIX_SPAWN 1
+#else
+# include <spawn.h>
+#endif
 #include <paths.h>
 #include <dlfcn.h>
 
@@ -84,6 +89,7 @@ extern char **environ;
 #define UV_USE_SIGCHLD
 #endif
 
+#ifndef UV__NO_POSIX_SPAWN
 static uv_once_t posix_spawn_init_once = UV_ONCE_INIT;
 static int posix_spawn_can_use_setsid;
 static volatile int posix_spawn_works;
@@ -93,6 +99,7 @@ static struct uv__posix_spawn_fncs_s {
     int (*addchdir)(posix_spawn_file_actions_t *, const char *);
   } file_actions;
 } posix_spawn_fncs;
+#endif
 
 #ifdef UV_USE_SIGCHLD
 static void uv__chld(uv_signal_t* handle, int signum) {
@@ -462,6 +469,7 @@ static void uv__process_child_init(const uv_process_options_t* options,
 }
 
 
+#ifndef UV__NO_POSIX_SPAWN
 #if defined(__APPLE__)
 static void uv__spawn_init_can_use_setsid(void) {
   int which[] = {CTL_KERN, KERN_OSRELEASE};
@@ -897,6 +905,16 @@ error:
    * already destroyed, only the happy path requires cleanup */
   return UV__ERR(err);
 }
+#else
+static int uv__spawn_and_init_child_posix_spawn(
+    uv_loop_t* loop,
+    const uv_process_options_t* options,
+    int stdio_count,
+    int (*pipes)[2],
+    pid_t* pid) {
+  return UV_ENOSYS;
+}
+#endif  /* UV__NO_POSIX_SPAWN */
 
 
 static int uv__spawn_and_init_child_fork(const uv_process_options_t* options,
@@ -952,7 +970,9 @@ static int uv__spawn_and_init_child(
   int exec_errorno;
   ssize_t r;
 
+#ifndef UV__NO_POSIX_SPAWN
   uv_once(&posix_spawn_init_once, uv__spawn_init_posix_spawn);
+#endif
 
   /* Calling posix_spawn is considerably faster, if it supports the given
    * options. The posix_spawn flow will return UV_ENOSYS if any of the

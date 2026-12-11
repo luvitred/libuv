@@ -28,7 +28,7 @@
 
 #include <inttypes.h>
 #include <limits.h>
-#include <stdatomic.h>
+#include "uv-stdatomic.h"
 #include <stddef.h>  /* offsetof */
 #include <stdint.h>
 #include <stdio.h>
@@ -56,6 +56,13 @@
 #include <sys/utsname.h>
 #include <time.h>
 #include <unistd.h>
+
+#ifndef CLOCK_MONOTONIC_COARSE
+# define CLOCK_MONOTONIC_COARSE 6
+#endif
+#ifndef CLOCK_BOOTTIME
+# define CLOCK_BOOTTIME 7
+#endif
 
 /* android ndk workaround */
 #ifndef LLONG_MAX

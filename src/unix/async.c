@@ -26,7 +26,7 @@
 #include "internal.h"
 
 #include <errno.h>
-#include <stdatomic.h>
+#include "uv-stdatomic.h"
 #include <stdio.h>  /* snprintf() */
 #include <assert.h>
 #include <stdlib.h>

@@ -44,6 +44,44 @@
 # define IPV6_DROP_MEMBERSHIP IPV6_LEAVE_GROUP
 #endif
 
+#if defined(__UCLIBC__) && __UCLIBC_MAJOR__ == 0
+/* uClibc 0.9 has no struct mmsghdr, recvmmsg() or sendmmsg(). */
+#include <sys/syscall.h>
+
+struct mmsghdr {
+  struct msghdr msg_hdr;
+  unsigned int msg_len;
+};
+
+static int uv__uclibc_recvmmsg(int fd,
+                               struct mmsghdr* mmsg,
+                               unsigned int vlen,
+                               int flags,
+                               struct timespec* timeout) {
+#if defined(__NR_recvmmsg)
+  return syscall(__NR_recvmmsg, fd, mmsg, vlen, flags, timeout);
+#else
+  errno = ENOSYS;
+  return -1;
+#endif
+}
+
+static int uv__uclibc_sendmmsg(int fd,
+                               struct mmsghdr* mmsg,
+                               unsigned int vlen,
+                               int flags) {
+#if defined(__NR_sendmmsg)
+  return syscall(__NR_sendmmsg, fd, mmsg, vlen, flags);
+#else
+  errno = ENOSYS;
+  return -1;
+#endif
+}
+
+#define recvmmsg uv__uclibc_recvmmsg
+#define sendmmsg uv__uclibc_sendmmsg
+#endif
+
 static void uv__udp_run_completed(uv_udp_t* handle);
 static void uv__udp_recvmsg(uv_udp_t* handle, int flag);
 static void uv__udp_sendmsg(uv_udp_t* handle);
